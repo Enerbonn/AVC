@@ -1,7 +1,9 @@
 # AVC cloud notebooks
 
-Select Cloud notebook, choose Kaggle or Colab, select your exports and prepare.
-The saved job folder includes INSTRUCTIONS.md and transvision-learning.ipynb.
+Add recordings, choose defaults or optional clip reviews, select your exports and
+Kaggle or Colab, then choose **Create batch notebook**. Download **avc-batch.ipynb**
+from the prepared job. Its local folder also contains INSTRUCTIONS.md and an
+internal copy named transvision-learning.ipynb.
 The notebook embeds a snapshot of the processing engine and its licenses, plus
 input filenames/sizes and requested settings. Local paths and credentials are excluded.
 
@@ -29,9 +31,10 @@ limits. Uploads and visual processing may dominate elapsed time. Failed runs can
 leave partial files in the output directory; a complete importable ZIP is generated
 only on success. Cross-session checkpoint restore is not implemented.
 
-Use Visual trial only for a short visual check before running long recordings.
-It skips speech and audio exports. The ordinary run button applies the visual
-trial limit only to visuals. All timestamps retain the original start point.
+Local clip review is optional. Use it to check crop and visual detail before a
+long run. Choose **Review one and apply to all** for matching layouts, or review
+recordings individually. The preview range stays local; the notebook processes
+the full recording. All timestamps retain the original start point.
 
 Sources: [Kaggle notebooks](https://www.kaggle.com/docs/notebooks),
 [Colab FAQ](https://research.google.com/colaboratory/faq.html),

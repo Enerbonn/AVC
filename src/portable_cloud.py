@@ -17,7 +17,8 @@ def run(config):
         if len(matches)!=1:raise ValueError('Upload exactly one matching input: '+v['name'])
         sources.append(matches[0])
     settings=dict(config['settings'])
-    results=process(sources,output,settings,lambda t:print(t,flush=True))
+    results=process(sources,output,settings,lambda t:print(t,flush=True),
+                    visual_overrides=[v.get('visual_settings', {}) for v in config['videos']])
     for result,video in zip(results,config['videos']):
         (output/result['folder']).rename(output/video['id']);result['id']=video['id']
     files=[]

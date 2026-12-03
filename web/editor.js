@@ -1,6 +1,21 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const config = window.FRAMEREAD;
+const clipPreview = config.clipPreview;
+if (clipPreview) {
+  $("editorModeLabel").textContent = "Local clip preview";
+  $("editorIntro").textContent = "Choose a video to check its crop and frame selection. AVC scans a short sample here, then uses your settings for the full cloud run.";
+  $("editorWorkflowEnd").textContent = "Run on cloud";
+  $("preflightTitle").textContent = "Crop and choose a sample clip";
+  $("preflightHelp").textContent = "Scrub to the part you want to test, then use the next minute or enter a range up to three minutes.";
+  $("settingsButton").textContent = "Set crop";
+  $("cropPreview").textContent = "Show crop";
+  $("startDetection").textContent = "Analyze clip locally";
+  $("sampleAtPlayhead").hidden = false;
+  $("filter").querySelector('option[value="all"]').textContent = "All candidates";
+  document.querySelector(".workspace").append($("preflight"));
+  $("preflight").append($("scanOptions"));
+}
 let session = null,
   markers = [],
   activeFrame = null,
@@ -309,7 +324,7 @@ function renderMarks() {
         : KIND[m.kind] || "Manual mark";
     details.append(label, kind);
     row.append(check, thumb, details);
-    if (m.ai) {
+    if (m.ai && !clipPreview) {
       const badge = document.createElement("span");
       badge.className = "ai-badge";
       badge.textContent = "AI";
@@ -325,15 +340,17 @@ function renderMarks() {
   list.scrollTop = keepScroll;
   if (!list.children.length) {
     const text = document.createElement("p");
-    text.textContent =
-      "No marks here. Seek to a helpful frame and press M to add it.";
+    text.textContent = clipPreview
+      ? "No frames match this filter. Choose All candidates to inspect the scan."
+      : "No marks here. Seek to a helpful frame and press M to add it.";
     text.style.padding = "12px";
     list.append(text);
   }
   const ai = selected().filter((m) => m.ai).length;
   $("counts").textContent = `${selected().length} / ${markers.length}`;
-  $("selectionSummary").textContent =
-    `${selected().length} frames selected · ${ai} for AI`;
+  $("selectionSummary").textContent = clipPreview
+    ? `${selected().length} of ${markers.length} sample frames selected`
+    : `${selected().length} frames selected · ${ai} for AI`;
   detailLabels();
   const duplicateCount = markers.filter(
     (m) => m.duplicate_of !== undefined && !m.included,
@@ -356,21 +373,23 @@ function renderActiveMark() {
   const active = markers.find((m) => m.frame_idx === activeFrame);
   if (active) {
     const heading = document.createElement("strong");
-    heading.textContent = fmt(active.timestamp_s) + (active.ai ? " | AI" : "");
+    heading.textContent = fmt(active.timestamp_s) + (active.ai && !clipPreview ? " | AI" : "");
     const actions = document.createElement("div");
     actions.className = "actions";
-    for (const [text, action] of [
+    const actionsForFrame = [
       [
         active.included ? "Exclude" : "Include",
         () => include(active.frame_idx),
       ],
-      [
-        active.ai ? "Unflag AI" : "Flag for AI",
-        () => toggleAI(active.frame_idx),
-      ],
       ["Copy time", () => copyText(fmt(active.timestamp_s))],
-      ["Delete mark", () => remove(active.frame_idx)],
-    ]) {
+    ];
+    if (!clipPreview) {
+      actionsForFrame.push(
+        [active.ai ? "Unflag AI" : "Flag for AI", () => toggleAI(active.frame_idx)],
+        ["Delete mark", () => remove(active.frame_idx)],
+      );
+    }
+    for (const [text, action] of actionsForFrame) {
       const b = document.createElement("button");
       b.textContent = text;
       b.disabled = busy;
@@ -379,8 +398,9 @@ function renderActiveMark() {
     }
     panel.append(heading, actions);
   } else
-    panel.textContent =
-      "M adds the current frame. A adds or toggles its AI flag. You can exclude or delete any automatic mark.";
+    panel.textContent = clipPreview
+      ? "Select a frame to inspect it in the preview."
+      : "M adds the current frame. A adds or toggles its AI flag. You can exclude or delete any automatic mark.";
   renderTimelineMarks();
 }
 function renderTimelineMarks() {
@@ -509,6 +529,12 @@ function loadSession(s) {
   $("detailHideCamera").checked = s.hide_camera !== false;
   detailLabels();
   document.body.classList.toggle("preflight-mode", !!s.preflight);
+  if (clipPreview) {
+    $("clipHeading").textContent = s.preflight ? "Choose your crop and clip" : "Review the selected frames";
+    $("clipInstructions").textContent = s.preflight
+      ? "Seek to a representative section. Draw a crop to focus on the slides, board, or moving canvas."
+      : "Click a thumbnail to inspect it. Adjust detail or movement mode, then continue to cloud setup.";
+  }
   $("preflight").hidden = !s.preflight;
   $("applySettings").textContent = s.preflight
     ? "Use this crop & settings"
@@ -523,7 +549,9 @@ function loadSession(s) {
     ? s.frame_count - 1
     : (s.trim_end_frame || s.frame_count) - 1;
   $("durationLabel").textContent = "/ " + fmt(s.duration);
-  $("outputHint").textContent = "Only selected frames are exported.";
+  $("outputHint").textContent = clipPreview
+    ? "Check the filmstrip and selected count. Crop and selection settings carry over. Individual frame edits apply to this preview."
+    : "Only selected frames are exported.";
   $("outputHint").title = `Review saved in ${s.folder}`;
   $("player").src = `${config.server}/video?token=${config.token}`;
   $("pdfTimestamps").checked = s.pdf_timestamps !== false;
@@ -611,7 +639,7 @@ async function poll() {
     if (state.error) error(state.error);
     if (state.phase === "idle" && !session) $("setup").hidden = false;
     if (
-      state.session &&
+      state.session && (!clipPreview || state.session.visual_preview) &&
       !["detecting", "optimizing"].includes(state.phase) &&
       (!dirty || !session || session.folder !== state.session.folder) &&
       (!session ||
@@ -662,6 +690,11 @@ async function poll() {
     $("flagAI").disabled = busy || previewPending;
     $("run").disabled = busy || detailPending || !selected().length;
     $("runPDF").disabled = busy || detailPending || !selected().length;
+    const clipScanned = clipPreview && session?.visual_preview && !session.preflight;
+    $("useCloudSettings").hidden = !clipScanned;
+    $("useCloudSettings").disabled = busy || detailPending || !!session?.analysis_pending;
+    $("reviewAnotherClip").hidden = !clipScanned;
+    $("reviewAnotherClip").disabled = busy || detailPending;
     $("pdfTimestamps").disabled = busy;
     $("undo").disabled = busy || !history.length;
     $("redo").disabled = busy || !future.length;
@@ -696,7 +729,7 @@ async function poll() {
     listFrame = busy;
   } catch (e) {
     error(
-      `Cannot reach TransVision. Keep its terminal open, or resume session.json using the launcher. ${e.message}`,
+      `Cannot reach AVC. Keep the Start AVC window open while previewing. ${e.message}`,
     );
   }
   pollTimer = setTimeout(poll, busy ? 900 : 1800);
@@ -714,7 +747,7 @@ $("detect").onclick = guard(async () => {
   error("");
   $("detect").disabled = true;
   try {
-    await api("/api/prepare", { video: $("videoPath").value });
+    await api("/api/prepare", { video: $("videoPath").value, visual_preview: clipPreview });
     busy = true; $("stopJob").disabled = false;
     clearTimeout(pollTimer);
     poll();
@@ -732,8 +765,9 @@ function trimSummary() {
   try {
     const start = parseTimestamp($("trimStart").value),
       end = parseTimestamp($("trimEnd").value);
+    const action = clipPreview ? "Preview locally" : "Process";
     $("trimSummary").textContent =
-      `Process ${fmt(Math.max(0, end - start))} · Original-video timestamps ${fmt(start)} to ${fmt(end)}`;
+      `${action} ${fmt(Math.max(0, end - start))} · Original-video timestamps ${fmt(start)} to ${fmt(end)}`;
   } catch {
     $("trimSummary").textContent = "Enter start and end as HH:MM:SS.mmm";
   }
@@ -752,14 +786,52 @@ $("resetTrim").onclick = () => {
   $("trimEnd").value = fmt(session.duration);
   trimSummary();
 };
+$("sampleAtPlayhead").onclick = () => {
+  if (!session) return;
+  const start = currentFrame / session.fps;
+  $("trimStart").value = fmt(start);
+  $("trimEnd").value = fmt(Math.min(start + 60, session.duration));
+  trimSummary();
+};
+$("reviewAnotherClip").onclick = guard(async () => {
+  if (!session || busy || detailPending) return;
+  await save();
+  await api("/api/prepare", { video: session.video, visual_preview: true, reuse_preview_settings: true });
+  busy = true;
+  clearTimeout(pollTimer);
+  poll();
+});
+$("useCloudSettings").onclick = guard(async () => {
+  if (!session?.visual_preview || session.preflight || busy || detailPending || session.analysis_pending) return;
+  await save();
+  const reviewed = {
+    folder: session.folder, video: session.video, name: session.video_name,
+    start: fmt(session.trim_start_s), end: fmt(session.trim_end_s),
+    detail: Number($("detailSensitivity").value), motion: $("motionMode").value,
+    interval: session.sample_seconds, crop: session.content_roi,
+    width: session.width, height: session.height,
+    hide_camera: $("detailHideCamera").checked, ocr_profile: session.ocr_profile,
+    candidateCount: markers.length, selectedCount: selected().length,
+  };
+  const reviews = JSON.parse(sessionStorage.getItem("avcBatchReviews") || "{}");
+  reviews[session.video.toLowerCase()] = reviewed;
+  sessionStorage.setItem("avcBatchReviews", JSON.stringify(reviews));
+  sessionStorage.setItem("avcReviewedClip", JSON.stringify(reviewed));
+  location.assign("/learn");
+});
 $("startDetection").onclick = guard(async () => {
   error("");
   $("startDetection").disabled = true;
   try {
+    const start = parseTimestamp($("trimStart").value);
+    const end = parseTimestamp($("trimEnd").value);
+    if (clipPreview && (end <= start || end - start > 180)) {
+      throw new Error("Choose a preview range with an end after the start and a length up to three minutes.");
+    }
     await api("/api/setup", {
       ...reviewPayload(),
-      start_s: parseTimestamp($("trimStart").value),
-      end_s: parseTimestamp($("trimEnd").value),
+      start_s: start,
+      end_s: end,
     });
     await api("/api/start", {});
     busy = true;
@@ -1081,8 +1153,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight")
     seek(currentFrame + (e.shiftKey ? Math.round(session.fps) : 1));
   if (e.key === " ") $("play").click();
-  if (e.key.toLowerCase() === "m") markAtPlayhead();
-  if (e.key.toLowerCase() === "a") markAtPlayhead(true);
+  if (!clipPreview && e.key.toLowerCase() === "m") markAtPlayhead();
+  if (!clipPreview && e.key.toLowerCase() === "a") markAtPlayhead(true);
   if (["Delete", "Backspace"].includes(e.key) && activeFrame !== null) {
     e.preventDefault();
     remove(activeFrame);
@@ -1449,7 +1521,7 @@ $("cropPreview").onclick = () => {
   previewCropped = !previewCropped;
   $("cropPreview").textContent = previewCropped
     ? "Show full frame"
-    : "Presentation preview";
+    : clipPreview ? "Show crop" : "Presentation preview";
   resizePreview();
 };
 window.addEventListener("resize", () => {
@@ -1494,3 +1566,10 @@ function windowPresence(closed = false) {
 windowPresence(); setInterval(() => windowPresence(), 15000);
 window.addEventListener("pagehide", () => windowPresence(true));
 window.addEventListener("pageshow", () => windowPresence());
+
+const queuedVideo = sessionStorage.getItem("avcPreviewVideo");
+if (clipPreview && queuedVideo) {
+  sessionStorage.removeItem("avcPreviewVideo");
+  $("videoPath").value = queuedVideo;
+  $("detect").click();
+}

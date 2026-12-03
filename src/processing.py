@@ -6,7 +6,7 @@ from src.cancellation import cancellable, check_cancel, JobCancelled
 
 AUDIO = {'.wav','.mp3','.m4a','.flac','.ogg','.aac','.opus'}
 
-def process(paths, output, settings, report=lambda text:None):
+def process(paths, output, settings, report=lambda text:None, visual_overrides=None):
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
         raise ValueError('Install FFmpeg and ffprobe and add them to PATH, then restart AVC.')
@@ -24,7 +24,11 @@ def process(paths, output, settings, report=lambda text:None):
         report('Loading Whisper on '+device+'; first use may download the model.')
         model=WhisperModel(settings['model'],device=device,compute_type='float16' if device=='cuda' else 'int8',
                            download_root=str(Path(__file__).resolve().parents[1]/'.local/models'))
+    base_settings = settings
+    if visual_overrides is not None and len(visual_overrides) != len(paths):
+        raise ValueError("Visual settings must match the input recordings.")
     for index,source in enumerate(map(Path,paths),1):
+        settings = {**base_settings, **(visual_overrides[index-1] if visual_overrides else {})}
         check_cancel();report(f'Processing {index}/{len(paths)}: {source.name}')
         folder=output/f'{index:02d}-{source.stem[:70]}'
         folder.mkdir();cache=folder/'.work';cache.mkdir()
@@ -65,7 +69,7 @@ def process(paths, output, settings, report=lambda text:None):
             # Delete only this job's own intermediate directory, never originals.
             assert cache.parent==folder and cache.name=='.work'
             shutil.rmtree(cache,ignore_errors=True)
-    write_json(output/'processing-report.json',dict(settings=settings,results=results))
+    write_json(output/'processing-report.json',dict(settings=base_settings,results=results))
     return results
 
 class LocalJobs:

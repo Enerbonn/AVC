@@ -43,6 +43,9 @@ def settings(value):
     if profile not in ("auto", "prose", "code", "math"):
         raise ValueError("Choose a valid OCR profile.")
     max_pages = value.get("max_pdf_pages", 100)
+    visual_limit = value.get("max_visual_frames", 0)
+    if type(visual_limit) is not int or visual_limit < 0:
+        raise ValueError("Visual export limit must be a nonnegative whole number.")
     if (
         isinstance(max_pages, bool)
         or not isinstance(max_pages, int)
@@ -60,6 +63,8 @@ def settings(value):
         "sample_seconds": interval,
         "ocr_profile": profile,
         "max_pdf_pages": max_pages,
+        "crop_consensus": bool(value.get("crop_consensus", False)),
+        "max_visual_frames": visual_limit,
         "motion_mode": validate_motion_mode(value.get("motion_mode", "summary")),
     }
 
@@ -149,6 +154,45 @@ def crop_reference(video, metadata, seconds):
         )
     finally:
         cap.release()
+
+
+def consistent_crop_reference(video, metadata):
+    """Accept a crop when sampled frames agree, otherwise keep the full frame."""
+    width, height = metadata["width"], metadata["height"]
+    full = [0, 0, width, height]
+    fps, count = metadata["fps"], metadata["frame_count"]
+    duration = min(metadata.get("duration", count / fps), count / fps)
+    times = [second for second in (5, 10, 30) if second < duration]
+    if len(times) < 2:
+        times = [duration * fraction for fraction in (.2, .5, .8)]
+    indices = sorted({min(count - 1, round(second * fps)) for second in times})
+    proposals = []
+    capture = cv2.VideoCapture(str(video))
+    try:
+        for index in indices:
+            check_cancel()
+            capture.set(cv2.CAP_PROP_POS_FRAMES, index)
+            ok, image = capture.read()
+            if not ok or image is None:
+                continue
+            roi = validate_roi(suggest_roi(image), width, height)
+            x, y, w, h = roi
+            if presentation_content(image[y:y+h, x:x+w]):
+                proposals.append(roi)
+    finally:
+        capture.release()
+    if len(proposals) != len(indices) or len(proposals) < 2:
+        return full, 0
+    reference = proposals[0]
+    for other in proposals[1:]:
+        x, y = max(reference[0], other[0]), max(reference[1], other[1])
+        right = min(reference[0] + reference[2], other[0] + other[2])
+        bottom = min(reference[1] + reference[3], other[1] + other[3])
+        intersection = max(0, right-x) * max(0, bottom-y)
+        union = reference[2]*reference[3] + other[2]*other[3] - intersection
+        if intersection / max(1, union) < .90:
+            return full, 0
+    return np.median(proposals, axis=0).astype(int).tolist(), indices[0] / fps
 
 
 class BatchQueue:
@@ -372,6 +416,8 @@ class BatchQueue:
                     job["content_roi"], metadata["width"], metadata["height"]
                 )
                 reference = initial_reference
+            elif config.get("crop_consensus"):
+                roi, reference = consistent_crop_reference(job["video"], metadata)
             else:
                 roi, reference = crop_reference(
                     job["video"], metadata, initial_reference
@@ -443,9 +489,10 @@ class BatchQueue:
                             non_slide += 1
             session.update(markers=markers, optimization=stats, batch_job=job_id)
             save_json(Path(session["folder"]) / "session.json", session)
+            selected_count = sum(m["included"] for m in markers)
             self.update(
                 job_id,
-                selected_frames=sum(m["included"] for m in markers),
+                selected_frames=selected_count,
                 available_frames=len(markers),
                 non_slide_excluded=non_slide,
             )
@@ -457,6 +504,15 @@ class BatchQueue:
                     message="Ready for your review; nothing exported",
                 )
                 return
+            visual_limit = config.get("max_visual_frames", 0)
+            if visual_limit and selected_count > visual_limit:
+                raise ValueError(
+                    f"AVC selected {selected_count} visual frames, above your limit of {visual_limit}. "
+                    "No visual files were written. Use the clip preview to refine crop or detail, "
+                    "or raise the limit and make a new notebook."
+                )
+            if visual_limit:
+                print(f"AVC selected {selected_count} of {len(markers)} candidates for visual export.", flush=True)
             self.update(job_id, status="exporting", progress=0)
             export_started = time.perf_counter()
             output_root.mkdir(parents=True, exist_ok=True)

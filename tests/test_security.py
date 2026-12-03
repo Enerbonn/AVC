@@ -27,9 +27,11 @@ class SecurityTests(unittest.TestCase):
         self.thread.join(2)
         self.tmp.cleanup()
 
-    def request(self, path, method="GET", headers=None):
+    def request(self, path, method="GET", headers=None, data=None):
+        import json
+
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port)
-        body = "{}" if method == "POST" else None
+        body = json.dumps(data or {}) if method == "POST" else None
         connection.request(method, path, body, headers or {})
         response = connection.getresponse()
         data = response.read()
@@ -61,13 +63,22 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self.request("/api/reset", "POST", headers)[0], 200)
 
     def test_browser_security_headers(self):
-        for route in ["/", "/manual", "/logo.png", "/editor.js", "/learn", "/learn.js", "/learn.css"]:
+        for route in ["/", "/preview", "/manual", "/logo.png", "/editor.js", "/learn", "/learn.js", "/learn.css"]:
             status, headers, _ = self.request(route)
             self.assertEqual(status, 200)
             self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
             self.assertEqual(headers["Referrer-Policy"], "no-referrer")
             self.assertEqual(headers["X-Frame-Options"], "DENY")
             self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+
+    def test_avc_preview_route_loads_without_export_and_batch_modules(self):
+        status, _, page = self.request("/preview")
+        self.assertEqual(status, 200)
+        self.assertIn(b'clipPreview: true', page)
+        self.assertIn(b'Back to cloud setup', page)
+        self.assertNotIn(b'/batch.js', page)
+        self.assertNotIn(b'/export-location.js', page)
+        self.assertIn(b'clipPreview: false', self.request("/editor")[2])
 
     def test_cloud_routes_require_auth_and_prepare_download(self):
         import json
@@ -99,6 +110,40 @@ class SecurityTests(unittest.TestCase):
         self.assertIn('nvidia-cublas-cu12',code)
         self.assertIn('src.cloud_runtime',code)
         self.assertEqual(self.request('/api/cloud/notebook?job_id=../private',headers=headers)[0],404)
+
+    def test_reviewed_clip_settings_transfer_without_trimming_cloud_job(self):
+        import json
+        from src.learning import Learning
+
+        self.app.learning = Learning(self.root / "cloud")
+        video = self.root / "source.mp4"
+        video.write_bytes(b"synthetic video identity")
+        preview = {
+            "video": str(video), "folder": "preview-session", "visual_preview": True,
+            "preflight": False, "content_roi": [40, 20, 640, 480],
+            "sensitivity": 10, "motion_mode": "demo", "hide_camera": False,
+            "sample_seconds": 1, "ocr_profile": "code", "trim_start_s": 240, "trim_end_s": 300,
+        }
+        self.app.state["session"] = preview
+        headers = {"X-TransVision-Token": self.app.token, "Origin": self.app.base_url}
+        data = {
+            "videos": [str(video)], "visual_preview_id": preview["folder"],
+            "settings": {"preview_seconds": 60, "device": "cuda"},
+        }
+        status, _, response = self.request("/api/cloud/prepare", "POST", headers, data)
+        self.assertEqual(status, 200, response)
+        folder = Path(json.loads(response)["folder"])
+        settings = json.loads((folder / "job.json").read_text(encoding="utf-8"))["config"]["settings"]
+        self.assertEqual(settings["crop_roi"], preview["content_roi"])
+        for key in ("sensitivity", "motion_mode", "hide_camera", "sample_seconds", "ocr_profile"):
+            self.assertEqual(settings[key], preview[key])
+        self.assertEqual(settings["preview_seconds"], 0)
+        self.assertNotIn("trim_start_s", settings)
+        self.assertEqual(settings["device"], "cuda")
+
+        data["videos"] = [str(self.root / "another.mp4")]
+        status, _, response = self.request("/api/cloud/prepare", "POST", headers, data)
+        self.assertEqual(status, 400, response)
 
     def test_large_authenticated_cached_analysis_request(self):
         import json

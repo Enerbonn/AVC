@@ -73,6 +73,26 @@ class BatchTests(unittest.TestCase):
                 queue.run(); pdf.assert_not_called(); ocr.assert_not_called()
             self.assertTrue(all(j["status"] == "needs_review" for j in queue.snapshot()["jobs"]))
 
+    def test_visual_limit_reports_count_before_starting_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            queue = self.queue(folder, task="both", max_visual_frames=1)
+            session = self.session(Path(folder))
+            extra = copy.deepcopy(session["markers"][0])
+            extra["frame_idx"] = 1
+            extra["visual_analysis"]["page_group"] = 1
+            session["markers"].append(extra)
+            with patch("src.batch.prepare_video", return_value=self.metadata()), \
+                 patch("src.batch.crop_reference", return_value=([0, 0, 400, 240], 5)), \
+                 patch("src.batch.detect", return_value=session), \
+                 patch("src.batch.export_pdf") as pdf, patch("src.batch.finalize") as ocr:
+                queue.run()
+            pdf.assert_not_called()
+            ocr.assert_not_called()
+            for job in queue.snapshot()["jobs"]:
+                self.assertEqual(job["status"], "failed")
+                self.assertEqual(job["selected_frames"], 2)
+                self.assertIn("above your limit of 1", job["message"])
+
     def test_failure_does_not_block_next_file_and_retry_keeps_success(self):
         with tempfile.TemporaryDirectory() as folder:
             queue = self.queue(folder, automatic_export=False)

@@ -1279,3 +1279,93 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .export-path-row input { flex: 1; min-width: 0; }
 .destination-path { overflow-wrap: anywhere; }
 .export-dialog small { opacity: .8; }
+.avc-workflow-heading { display: none; }
+
+.avc-clip-preview {
+  color-scheme: dark;
+  --bg: #10181f;
+  --panel: #19252f;
+  --surface: #223540;
+  --line: #3b505c;
+  --text: #eef4f3;
+  --muted: #b5c5ca;
+  --accent: #7ae1bc;
+  --teal: var(--accent);
+  --gold: #7ae1bc;
+  --soft-accent: #122d30;
+  --media: #0b1218;
+  --focus: var(--accent);
+}
+.avc-clip-preview header {
+  background: var(--bg);
+  padding-inline: max(20px, calc((100vw - 1240px) / 2));
+}
+.avc-clip-preview .brand { color: var(--text); text-decoration: none; }
+.avc-clip-preview .brand strong { color: var(--accent); font-size: 26px; }
+.avc-clip-preview .primary { color: #102920; background: var(--accent); border-color: var(--accent); }
+.avc-clip-preview .primary:hover { color: #102920; background: #a1ebcf; }
+.avc-clip-preview .setup { display: block; width: min(760px, 100%); }
+.avc-clip-preview .setup-card {
+  padding: clamp(20px, 4vw, 34px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.avc-clip-preview .avc-workflow-heading {
+  display: block;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.avc-clip-preview .avc-workflow-heading h1 {
+  font: 650 clamp(22px, 3vw, 30px)/1.2 "Segoe UI", system-ui, sans-serif;
+  margin: 0 0 8px;
+}
+.avc-clip-preview .avc-workflow-heading p { color: var(--muted); margin-bottom: 0; }
+.avc-clip-preview.preflight-mode .workspace {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 345px);
+  height: auto;
+}
+.avc-clip-preview.preflight-mode .viewer-panel { min-height: 330px; }
+.avc-clip-preview #preflight { border-left: 1px solid var(--line); }
+.avc-clip-preview #preflight strong { font: 650 18px/1.3 "Segoe UI", system-ui, sans-serif; }
+.avc-clip-preview .trim-controls input { width: 100%; }
+.avc-clip-preview .trim-controls label { font-size: 13px; flex: 1 1 110px; }
+.avc-clip-preview .trim-controls button { font-size: 13px; min-height: 40px; }
+.avc-clip-preview #sampleAtPlayhead,
+.avc-clip-preview #startDetection { width: 100%; }
+.avc-clip-preview #scanOptions { padding: 12px 0 0; gap: 12px; }
+.avc-clip-preview .viewer-top { flex-wrap: wrap; }
+.avc-clip-preview footer { background: var(--panel); }
+.avc-clip-preview #useCloudSettings { min-height: 44px; white-space: normal; }
+.avc-clip-preview #batchButton,
+.avc-clip-preview #exportSettings,
+.avc-clip-preview #themeToggle,
+.avc-clip-preview header a[href$="/manual"],
+.avc-clip-preview .brand-symbol,
+.avc-clip-preview .creator-credit,
+.avc-clip-preview #resetTrim,
+.avc-clip-preview #openFrames,
+.avc-clip-preview #stopPreview,
+.avc-clip-preview .welcome-preview,
+.avc-clip-preview .mark-tools,
+.avc-clip-preview .timeline-toolbar .legend,
+.avc-clip-preview #filter option[value="ai"],
+.avc-clip-preview #filter option[value="duplicates"],
+.avc-clip-preview #removeExcluded,
+.avc-clip-preview #optimizationSummary,
+.avc-clip-preview #exportDestination,
+.avc-clip-preview #exportSelection,
+.avc-clip-preview #copyMarkedTimes,
+.avc-clip-preview #saveReview,
+.avc-clip-preview #runPDF,
+.avc-clip-preview #run,
+.avc-clip-preview #settingsDialog label:has(#ocrEngine, #exportCropped, #secondPass, #dedupeOCR),
+.avc-clip-preview .legacy-ocr-help,
+.avc-clip-preview .pdf-option,
+.avc-clip-preview #testPanel {
+  display: none;
+}
+@media (max-width: 820px) {
+  .avc-clip-preview.preflight-mode .workspace { grid-template-columns: 1fr; }
+  .avc-clip-preview #preflight { border-left: 0; border-top: 1px solid var(--line); }
+}

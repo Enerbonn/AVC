@@ -11,7 +11,7 @@ import numpy as np
 from src.cancellation import check_cancel
 from src.ink import InkTracker
 
-VERSION = 6
+VERSION = 7
 
 
 class GrayCache:
@@ -134,6 +134,27 @@ def compare(left, right, dynamic=None):
             if count >= 9 and count / len(matches) >= .35 and min(spread) > 22 and .35 < scale < 2.8 and angle < .06:
                 matrix = fitted.astype(np.float32)
                 registered = True
+        # Fixed chrome and a moving canvas can supply separate sets of matches.
+        # Consider the moving set when the dominant fit is nearly stationary.
+        if np.linalg.norm(matrix[:, 2]) < 2 and abs(np.linalg.norm(matrix[:, 0]) - 1) < .008:
+            displacement = np.linalg.norm(b - a, axis=1)
+            moving_matches = displacement > 2.5
+            if np.count_nonzero(moving_matches) >= 12:
+                moving_a, moving_b = a[moving_matches], b[moving_matches]
+                moving_fit, moving_inliers = cv2.estimateAffinePartial2D(
+                    moving_a, moving_b, method=cv2.RANSAC, ransacReprojThreshold=1.6, maxIters=400,
+                )
+                if moving_fit is not None and moving_inliers is not None:
+                    keep = moving_inliers.ravel().astype(bool)
+                    scale = np.linalg.norm(moving_fit[:, 0])
+                    angle = abs(float(np.arctan2(moving_fit[1, 0], moving_fit[0, 0])))
+                    if keep.sum() >= 10 and keep.mean() >= .50 and min(np.ptp(moving_a[keep], axis=0)) > 25 and .85 < scale < 1.18 and angle < .025:
+                        warped = cv2.warpAffine(left.gray, moving_fit, (w, h), borderValue=255)
+                        changed = raw_delta > 25
+                        explained = changed & (cv2.absdiff(warped, right.gray) < 15)
+                        if explained.sum() >= max(100, changed.sum() * .25):
+                            matrix = moving_fit.astype(np.float32)
+                            registered = True
     old = cv2.warpAffine(left.gray, matrix, (w, h), borderValue=255)
     edges = cv2.warpAffine(left.edges, matrix, (w, h), flags=cv2.INTER_NEAREST)
     valid = cv2.warpAffine(left.core, matrix, (w, h), flags=cv2.INTER_NEAREST) & right.core
@@ -149,16 +170,31 @@ def compare(left, right, dynamic=None):
             quiet_area &= ~dynamic
         if moved and float(pointer_area.mean()) < .08 and float(((raw_delta > 20) & quiet_area).mean()) < .008:
             active[pointer_area] = 0
-    if registered:
-        # Ignore stationary chrome only for registered comparison. New content
-        # appearing at an image edge remains active, including slide headings.
-        outer = np.ones(right.gray.shape, bool)
-        outer[round(h * .08):round(h * .90), round(w * .015):round(w * .985)] = False
-        active[outer & (raw_delta < 5)] = 0
+    shift = float(np.linalg.norm(matrix[:, 2]))
+    scale = float(np.linalg.norm(matrix[:, 0]))
+    moving = registered and (shift > .6 or abs(scale - 1) > .004)
+    kernel = np.ones((3, 3), np.uint8)
+    edge_band = np.ones((5, 5), np.uint8)
+    stationary = np.zeros(right.gray.shape, bool)
+    if moving:
+        # Stationary edges explain toolbars, split panes and palettes. Require
+        # edge agreement before reinstating unwarped pixels so empty background
+        # does not erase genuine moving ink or hide content revealed at an edge.
+        same_edges = (right.edges > 0) & (left.edges > 0) & (raw_delta < 10)
+        stationary = (cv2.dilate(same_edges.astype(np.uint8), edge_band) > 0) & (raw_delta < 10)
+        edges[stationary] = right.edges[stationary]
+        old[stationary] = left.gray[stationary]
+        valid[stationary] = right.core[stationary]
+        # A warp displaces the fixed edges too. Fill those ghosts from the
+        # original pixels where both frames still agree.
+        shifted_fixed = cv2.warpAffine(stationary.astype(np.uint8), matrix, (w, h),
+                                       flags=cv2.INTER_NEAREST) > 0
+        fixed_ghost = shifted_fixed & (raw_delta < 10)
+        edges[fixed_ghost] = right.edges[fixed_ghost]
+        old[fixed_ghost] = left.gray[fixed_ghost]
     if dynamic is not None:
         active[dynamic] = 0
     common = (valid > 0) & (active > 0)
-    kernel = np.ones((3, 3), np.uint8)
     added = (right.edges > 0) & (cv2.dilate(edges, kernel) == 0) & (active > 0)
     removed = (edges > 0) & (cv2.dilate(right.edges, kernel) == 0) & common
     new_area = added & ~common
@@ -177,17 +213,26 @@ def compare(left, right, dynamic=None):
     removed_ink = coherent(removed_ink)
     old_count = max(1, int(((edges > 0) & common).sum()))
     new_count = max(1, int(((right.edges > 0) & (active > 0)).sum()))
-    shift = float(np.linalg.norm(matrix[:, 2]))
-    scale = float(np.linalg.norm(matrix[:, 0]))
+    lost_pixels = 0
+    lost_fraction = 0.0
+    if moving:
+        source_visible = cv2.warpAffine(active, cv2.invertAffineTransform(matrix), (w, h),
+                                         flags=cv2.INTER_NEAREST) > 0
+        source_edges = (left.edges > 0) & ~stationary & (active > 0)
+        lost_pixels = int((source_edges & ~source_visible).sum())
+        lost_fraction = lost_pixels / max(1, int(source_edges.sum()))
     return {
         "registered": registered,
-        "moving": registered and (shift > .6 or abs(scale - 1) > .004),
+        "moving": moving,
         "overlap": float(common.sum() / max(1, (active > 0).sum())),
         "added": float((added & common).sum() / new_count),
         "removed": float(removed.sum() / old_count),
         "uncovered": float(new_area.sum() / new_count),
         "change": float(delta.sum() / max(1, common.sum())),
         "new_pixels": int(added.sum()),
+        "revealed_pixels": int(new_area.sum()),
+        "lost_pixels": lost_pixels,
+        "lost_fraction": lost_fraction,
         "ink_added": int(added_ink.sum()),
         "ink_removed": int(removed_ink.sum()),
         "_added_ink": added_ink,
@@ -388,8 +433,18 @@ def annotate_motion(markers, images, fps, report=None, circles=None, colors=None
             summary["comparison"] = {k: round(v, 5) if isinstance(v, float) else v for k, v in comparison.items() if not k.startswith("_")}
             similar = comparison["removed"] < .19 and comparison["added"] < .19 and comparison["change"] < .075
             growing = comparison["removed"] < .09 and comparison["added"] < .65 and comparison["change"] < .14
-            reveal = coverage["moving"] and coverage["uncovered"] > .20 and coverage["new_pixels"] > 180
-            if (similar or growing) and not reveal:
+            reveal = coverage["moving"] and coverage["uncovered"] > .20 and coverage["revealed_pixels"] > 180
+            loss = coverage["moving"] and coverage["lost_fraction"] > .20 and coverage["lost_pixels"] > 180
+            # The aligned edges are stronger evidence than the raw color
+            # mismatch where a fixed pane meets a moving canvas.
+            clean_pan = (
+                comparison["moving"]
+                and comparison["added"] < .035
+                and comparison["removed"] < .035
+                and comparison["new_pixels"] < 12
+                and comparison["change"] < .075
+            )
+            if (similar or growing or clean_pan) and not (reveal or loss):
                 color = colors[i] if colors is not None else None
                 if color is not None and color.ndim == 1:
                     color = np.unpackbits(color, count=gray.size).reshape(gray.shape).astype(bool)
@@ -406,11 +461,19 @@ def annotate_motion(markers, images, fps, report=None, circles=None, colors=None
                 summary.update(page_group=group, noise=raw["noise"] or redundant,
                                changed_fraction=round(comparison["change"], 5),
                                reason="repeating motion" if loop_mask is not None else "same content moved" if comparison["moving"] else "writing added" if comparison["added"] > .01 else "same content")
-                if new_ink:
+                if clean_pan:
+                    summary.update(noise=True, changed_fraction=0, reason="same content moved")
+                elif new_ink:
                     summary.update(noise=False, reason="writing added")
             else:
                 group += 1
-                summary.update(page_group=group, reason="new area revealed" if reveal else "before content disappears / new scene")
+                if reveal:
+                    reason = "new area revealed"
+                elif loss:
+                    reason = "before viewport content leaves"
+                else:
+                    reason = "before content disappears / new scene"
+                summary.update(page_group=group, reason=reason)
                 reference, reference_index = current, i
                 loop_mask = None
                 loop_baseline = None

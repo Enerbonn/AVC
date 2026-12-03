@@ -1,10 +1,17 @@
-# TransVision manual
+# AVC visual editor guide
 
 [Back to README](../README.md)
 
+Start on the batch setup page. Local clip review is optional: use defaults, review
+one recording for the batch, or review each separately. The preview is part of
+AVC and does not open the separate TransVision app. **Use these settings** returns
+your crop and visual preferences to cloud setup; manual frame choices and the
+preview time range remain local. The sections below describe the visual editor
+and its local export tools.
+
 ## Start and stop
 
-On Windows, run **Setup TransVision.cmd** once, then **Start TransVision.cmd**. Keep the app open while a job runs. Closing the last app window/tab stops its local workers, shuts down its server and lets the launcher terminal close. Normal refreshes and multiple tabs are supported. A crashed or disconnected tab may take about 90 seconds to be detected when idle; a running job is allowed to finish if no explicit close notification arrives. Background tab throttling does not cancel unattended processing. A recognition or decoding call already in progress must finish before shutdown. Use `python -m src.app --keep-alive` to retain the server after closing tabs; `--no-open` also leaves it running until Ctrl+C.
+On Windows, run **Setup AVC.cmd** once, then **Start AVC.cmd**. Keep the app open while a job runs. Closing the last app window/tab stops its local workers, shuts down its server and lets the launcher terminal close. Normal refreshes and multiple tabs are supported. A crashed or disconnected tab may take about 90 seconds to be detected when idle; a running job is allowed to finish if no explicit close notification arrives. Background tab throttling does not cancel unattended processing. A recognition or decoding call already in progress must finish before shutdown. Use `python -m src.app --keep-alive` to retain the server after closing tabs; `--no-open` also leaves it running until Ctrl+C.
 
 - **Stop preview** unloads the selected video and returns to the chooser; a saved review is preserved.
 - **Stop** cancels loading, detection, comparison, PDF export or OCR at the next safe checkpoint. It is not an immediate kill of a native decoder or recognition call.
@@ -30,7 +37,7 @@ Completed exports are retained. Interrupted exports may leave partial files and 
 3. Attach **transcription.txt** from the export root and copy the generated correction prompt from the app or **AI_ENHANCEMENT_PROMPT.txt**.
 4. Ask the LLM to return the complete corrected transcription. The prompt limits edits to matching AI blocks, preserves timestamps and unflagged blocks, and asks for unclear content to be identified. Review the result against the images.
 
-No images are uploaded automatically and TransVision does not call a paid LLM API. Your chosen LLM may have attachment/context limits; send smaller chronological groups if necessary. **AI_UPLOAD.zip** is an optional bundle of the transcript, prompt and flagged images, for services that accept ZIP files. If no frames were marked, AI-marked is absent and the prompt explains that there are no flagged images.
+No images are uploaded automatically and AVC does not call a paid LLM API. Your chosen LLM may have attachment/context limits; send smaller chronological groups if necessary. **AI_UPLOAD.zip** is an optional bundle of the transcript, prompt and flagged images, for services that accept ZIP files. If no frames were marked, AI-marked is absent and the prompt explains that there are no flagged images.
 
 ## Movement and repeated animation
 
@@ -66,7 +73,7 @@ important exports, and use shorter scan intervals or manual marks when needed.
 ## Export names and folders
 
 Click **Export folder** to choose where PDF and OCR exports are saved. On your first
-export (or first batch start), TransVision asks you to confirm a folder. The initial
+export (or first batch start), AVC asks you to confirm a folder. The initial
 suggestion is the application's `output` folder.
 
 - **Remember this folder:** use it for later exports and after restarting the app.
@@ -105,8 +112,8 @@ PDFs keep the source video name. Over-limit exports become `recording_01.pdf`, `
 You need **Python 3.12 or newer**, a local video file, and a modern browser. Windows is the tested platform; the Python server may work elsewhere, but the launchers and folder-opening actions are Windows-specific. This is a terminal-launched local application, not a packaged `.exe`.
 
 1. Download or clone this repository.
-2. Double-click **Setup TransVision.cmd**. Internet is needed to install dependencies and for the first OCR-model downloads.
-3. Double-click **Start TransVision.cmd**. Keep its terminal open while working.
+2. Double-click **Setup AVC.cmd**. Internet is needed to install dependencies and for the first OCR-model downloads.
+3. Double-click **Start AVC.cmd**. Keep its terminal open while working.
 
 Or use a terminal:
 
@@ -156,7 +163,7 @@ Excluded marks remain recoverable. **Exclude all** grays them out; **Remove excl
 - **PDF timestamps:** optional selectable timestamps above each image, without covering the slide.
 - **Copy time / Copy marked times:** copy one timestamp or the included selection.
 - **Open frames folder:** available as soon as extraction finishes, while OCR continues.
-- **AI flag:** optional `__AI` filenames, a copyable enhancement prompt, and a ZIP for manual upload to the AI you choose. TransVision makes no LLM API calls.
+- **AI flag:** optional `__AI` filenames, a copyable enhancement prompt, and a ZIP for manual upload to the AI you choose. AVC makes no LLM API calls.
 
 Exports go into the chosen export folder. Existing exports are kept; another run gets a new numbered folder. Review edits autosave in `session.json` in the review folder.
 
@@ -204,7 +211,7 @@ An ordinary frame is named `00-12-33-250.png`. An AI-flagged frame is `00-12-33-
 
 The filename is durable context: even after moving an image into another folder or uploading it elsewhere, you know where it belongs. Windows-safe hyphens replace colons. The millisecond field distinguishes nearby frames; only AI flags add a suffix. Trimming never resets the time to zero.
 
-The TXT uses blocks such as `[00:12:33.250] [VISUAL]`. PDF page captions and `pages.json` preserve the same mapping. Pair them with an audio transcript at the same source time. A visual transcript is not an audio transcript, and TransVision does not generate or automatically merge spoken transcription.
+The TXT uses blocks such as `[00:12:33.250] [VISUAL]`. PDF page captions and `pages.json` preserve the same mapping. Pair them with an audio transcript at the same source time. A visual transcript is not an audio transcript, and AVC does not generate or automatically merge spoken transcription.
 
 ## OCR choices and honest limits
 

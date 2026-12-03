@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import re
 import shutil
 import threading
@@ -23,6 +24,8 @@ def slug(value):
 
 
 def validate_settings(value):
+    from src.motion import validate_motion_mode
+
     model = value.get('model', 'large-v3')
     language = value.get('language', 'tl')
     task = value.get('task', 'both')
@@ -50,10 +53,21 @@ def validate_settings(value):
         raise ValueError('Choose a supported device and cloud provider.')
     if isinstance(preview,bool) or not isinstance(preview,(float,int)) or not 0<=preview<=86400:
         raise ValueError('Visual trial must be 0 (whole video) to 86400 seconds.')
-    return dict(crop_roi=roi,exports=exports,device=device,provider=provider,preview_seconds=preview,
+    interval = value.get('sample_seconds', 0.5)
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not math.isfinite(interval) or not 0.125 <= interval <= 2:
+        raise ValueError('Scan interval must be 0.125 to 2 seconds.')
+    profile = value.get('ocr_profile', 'prose')
+    if profile not in ('auto', 'prose', 'code', 'math'):
+        raise ValueError('Choose a valid OCR profile.')
+    visual_limit = value.get('max_visual_frames', 0)
+    if type(visual_limit) is not int or visual_limit < 0:
+        raise ValueError('Visual export limit must be a nonnegative whole number.')
+    return dict(crop_consensus=bool(value.get('crop_consensus', False)), crop_roi=roi,exports=exports,device=device,provider=provider,preview_seconds=preview,
                 model=model, language=language, task=task, sensitivity=sensitivity, crop_mode=crop_mode,
                 slides_only=bool(value.get('slides_only', False)),
-                motion_mode='summary', chunk_seconds=900, overlap_seconds=2)
+                motion_mode=validate_motion_mode(value.get('motion_mode', 'summary')),
+                sample_seconds=interval, hide_camera=bool(value.get('hide_camera', True)),
+                ocr_profile=profile, max_visual_frames=visual_limit, chunk_seconds=900, overlap_seconds=2)
 
 
 def engine_payload():
@@ -130,11 +144,45 @@ class Learning:
             for p in paths:
                 if not p.is_file() or p.suffix.lower() not in MEDIA:
                     raise ValueError('Select existing video recordings.')
+            overrides = data.get('video_settings')
+            visual_keys = ('crop_roi', 'crop_mode', 'crop_consensus', 'sensitivity',
+                           'motion_mode', 'sample_seconds', 'hide_camera', 'ocr_profile')
+            if overrides is not None:
+                if not isinstance(overrides, list) or len(overrides) != len(paths):
+                    raise ValueError('Provide one visual setup per recording.')
+                normalized = []
+                for source, override in zip(paths, overrides):
+                    if not isinstance(override, dict) or set(override) - set(visual_keys) - {'crop_fraction'}:
+                        raise ValueError('Unsupported per-video visual setting.')
+                    override = dict(override)
+                    fraction = override.pop('crop_fraction', None)
+                    if fraction is not None:
+                        if (not isinstance(fraction, list) or len(fraction) != 4
+                                or any(type(v) not in (float, int) or not math.isfinite(v) for v in fraction)
+                                or min(fraction[:2]) < 0 or min(fraction[2:]) <= 0
+                                or fraction[0]+fraction[2] > 1.00001 or fraction[1]+fraction[3] > 1.00001):
+                            raise ValueError('Invalid relative crop.')
+                        import cv2
+                        capture = cv2.VideoCapture(str(source))
+                        try:
+                            width, height = int(capture.get(3)), int(capture.get(4))
+                        finally:
+                            capture.release()
+                        if width <= 0 or height <= 0:
+                            raise ValueError('Cannot read recording dimensions for a shared crop.')
+                        x, y, w, h = [round(v * size) for v, size in zip(fraction, (width,height,width,height))]
+                        override['crop_roi'] = [x, y, min(w, width-x), min(h, height-y)]
+                    checked = validate_settings({**settings, **override})
+                    normalized.append({key: checked[key] for key in visual_keys})
+                overrides = normalized
             job_id = uuid.uuid4().hex
             folder = self.root/job_id
             folder.mkdir(parents=True)
             videos = [dict(id=f'{i:02d}-{slug(p.stem)}', name=p.name, bytes=p.stat().st_size)
                       for i, p in enumerate(paths, 1)]
+            if overrides is not None:
+                for video, override in zip(videos, overrides):
+                    video['visual_settings'] = override
             config = dict(schema=SCHEMA, job_id=job_id, settings=settings, videos=videos)
             # Local paths belong only in the private registry, never in the notebook.
             registry = dict(config=config, local_sources=[str(p) for p in paths], status='prepared')

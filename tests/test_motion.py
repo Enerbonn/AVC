@@ -15,7 +15,7 @@ def page():
     return image
 
 
-def analysis(images):
+def analysis(images, sensitivity=0):
     marks = []; group = 0
     for i, image in enumerate(images):
         d = difference(images[i - 1], image) if i else {"noise":False,"page_change":True,"changed_fraction":1,"removed_ink":0}
@@ -26,7 +26,7 @@ def analysis(images):
     effective=[]
     for m in marks:
         n=dict(m);n['visual_analysis']=effective_analysis(m);effective.append(n)
-    return apply_sensitivity(effective,0)[0]
+    return apply_sensitivity(effective,sensitivity)[0]
 
 
 class MotionTests(unittest.TestCase):
@@ -88,6 +88,21 @@ class MotionTests(unittest.TestCase):
         self.assertLess(result['removed'],.06)
         marks=analysis([left,right,right])
         self.assertEqual(sum(m['included'] for m in marks),1)
+
+    def test_pan_beside_a_fixed_pane_does_not_create_extra_pages(self):
+        canvas = np.full((270, 480), 250, np.uint8)
+        for y in range(65, 225, 30):
+            cv2.putText(canvas, f"item {y} = 123", (65, y), 0, .55, 0, 1, cv2.LINE_AA)
+        frames = []
+        for shift in (0, 12, 24):
+            transform = np.float32([[1, 0, shift], [0, 1, 0]])
+            image = cv2.warpAffine(canvas, transform, (480, 270), borderValue=250)
+            image[:, 270:] = 90
+            for y in range(15, 255, 20):
+                cv2.putText(image, f"Fixed panel {y}", (280, y), 0, .65, 240, 1)
+            frames.append(image)
+        marks = analysis(frames, sensitivity=50)
+        self.assertEqual(sum(mark["included"] for mark in marks), 1)
 
     def test_new_writing_is_saved_before_erasure(self):
         first=page();written=first.copy()

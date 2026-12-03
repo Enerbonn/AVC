@@ -156,7 +156,7 @@ class Application:
             "timestamp_s": frame_idx / fps,
         }
 
-    def prepare(self, video):
+    def prepare(self, video, visual_preview=False, previous=None):
         with self.lock:
             if self.batch.running():
                 raise ValueError(
@@ -182,14 +182,19 @@ class Application:
                 result=None,
                 preflight=True,
                 trim_start_s=0,
-                trim_end_s=prepared["duration"],
+                trim_end_s=min(60, prepared["duration"]) if visual_preview else prepared["duration"],
+                visual_preview=visual_preview,
                 ocr_engine=available_engines()[0],
                 ocr_profile="prose",
                 export_cropped=True,
                 sample_seconds=0.5,
                 hide_camera=True,
-                sensitivity=50,
+                sensitivity=0 if visual_preview else 50,
             )
+            if visual_preview and previous and previous["video"] == prepared["video"]:
+                for key in ("content_roi", "sample_seconds", "hide_camera", "sensitivity", "motion_mode", "ocr_profile"):
+                    if key in previous:
+                        prepared[key] = previous[key]
             self.state.update(
                 phase="setup",
                 session=prepared,
@@ -306,13 +311,22 @@ class Application:
                     self.html(), encoding="utf-8"
                 )
 
-    def html(self):
+    def html(self, clip_preview=False):
         return (
             (ROOT / "web/editor.html")
             .read_text(encoding="utf-8")
             .replace("__SERVER__", self.base_url)
             .replace("__TOKEN__", self.token)
             .replace("__MOTION_VERSION__", str(MOTION_VERSION))
+            .replace("__CLIP_PREVIEW__", "true" if clip_preview else "false")
+            .replace("__PREVIEW_CLASS__", "avc-clip-preview" if clip_preview else "")
+            .replace(
+                "__EDITOR_MODULES__",
+                "" if clip_preview else (
+                    f'<script src="{self.base_url}/export-location.js"></script>'
+                    f'<script src="{self.base_url}/batch.js"></script>'
+                ),
+            )
         )
 
     def stop(self):
@@ -339,6 +353,12 @@ class Application:
                 export_folder=None,
                 frames_ready=False,
             )
+        with self.preview_lock:
+            if self.preview_capture is not None:
+                self.preview_capture.release()
+                self.preview_capture = None
+            self.preview_video = None
+            self.preview_cache.clear()
         return {"ok": True}
 
     def window_ping(self, client, closed=False):
@@ -582,8 +602,9 @@ def handler_for(app):
             parsed = urlparse(self.path)
             route = parsed.path
             query = parse_qs(parsed.query)
-            if route == "/editor":
-                return self.send_bytes(app.html().encode(), "text/html; charset=utf-8")
+            if route in ("/preview", "/editor"):
+                clip_preview = route == "/preview" or query.get("preview") == ["1"]
+                return self.send_bytes(app.html(clip_preview).encode(), "text/html; charset=utf-8")
             if route in ("/", "/learn"):
                 html = (ROOT / 'web/learn.html').read_text(encoding='utf-8')
                 return self.send_bytes(html.replace('__TOKEN__', app.token).encode(), 'text/html; charset=utf-8')
@@ -622,7 +643,7 @@ def handler_for(app):
                     return self.respond({'error': 'Unknown cloud job.'}, 404)
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/x-ipynb+json')
-                self.send_header('Content-Disposition', 'attachment; filename="transvision-learning.ipynb"')
+                self.send_header('Content-Disposition', 'attachment; filename="avc-batch.ipynb"')
                 self.safety_headers()
                 self.end_headers()
                 if self.command != 'HEAD':
@@ -715,6 +736,19 @@ def handler_for(app):
                 if route == '/api/local/stop':
                     return self.respond(app.local_jobs.stop())
                 if route == '/api/cloud/prepare':
+                    preview_id = data.get("visual_preview_id")
+                    if preview_id:
+                        with app.lock:
+                            preview = app.state["session"]
+                            if (not preview or preview.get("folder") != preview_id
+                                    or not preview.get("visual_preview") or preview.get("preflight")
+                                    or len(data.get("videos", [])) != 1
+                                    or Path(data["videos"][0]).resolve() != Path(preview["video"]).resolve()):
+                                raise ValueError("Open the visual preview and review a clip for this recording again.")
+                            settings = data.setdefault("settings", {})
+                            for key in ("sample_seconds", "hide_camera", "sensitivity", "motion_mode", "ocr_profile"):
+                                settings[key] = preview[key]
+                            settings.update(crop_roi=preview["content_roi"], preview_seconds=0)
                     return self.respond(app.learning.prepare(data))
                 if route == '/api/cloud/import':
                     return self.respond(app.learning.import_results(data))
@@ -859,7 +893,10 @@ def handler_for(app):
                         picker.destroy()
                     return self.respond({"path": path})
                 if route == "/api/prepare":
-                    app.launch("preparing", lambda: app.prepare(data.get("video", "")))
+                    previous = app.state["session"] if data.get("reuse_preview_settings") else None
+                    app.launch("preparing", lambda: app.prepare(
+                        data.get("video", ""), data.get("visual_preview") is True, previous,
+                    ))
                     return self.respond({"ok": True})
                 if route == "/api/setup":
                     with app.lock:
@@ -950,6 +987,9 @@ def handler_for(app):
                         raise ValueError(
                             "Preview the video and confirm its crop and trim first."
                         )
+                    preview_span = prepared["trim_end_s"] - prepared["trim_start_s"]
+                    if prepared.get("visual_preview") and preview_span > 180 + 1 / prepared["fps"]:
+                        raise ValueError("Choose a local preview clip of three minutes or less.")
 
                     def detection():
                         result = detect(
@@ -966,6 +1006,7 @@ def handler_for(app):
                             hide_camera=prepared.get("hide_camera", True),
                         )
                         for key in (
+                            "visual_preview",
                             "ocr_engine",
                             "ocr_profile",
                             "dedupe_ocr",
@@ -974,6 +1015,16 @@ def handler_for(app):
                         ):
                             if key in prepared:
                                 result[key] = prepared[key]
+                        if prepared.get("visual_preview"):
+                            sensitivity = prepared["sensitivity"]
+                            mode = prepared.get("motion_mode", "summary")
+                            markers, stats = apply_sensitivity(
+                                result["markers"], sensitivity, prepared["hide_camera"], mode,
+                            )
+                            result.update(markers=markers, optimization=stats,
+                                          sensitivity=sensitivity, motion_mode=mode)
+                            app.report("Clip ready. Review the frames and adjust selection before the cloud run.",
+                                       progress=100)
                         return result
 
                     app.launch("detecting", detection)
@@ -1344,7 +1395,7 @@ def main():
     if args.session:
         app.write_review()
     print(
-        f"AVC preview: {app.base_url}\nKeep this terminal open. Ctrl+C stops TransVision.\nOutput: {app.out_dir}",
+        f"AVC preview: {app.base_url}\nKeep this terminal open. Ctrl+C stops AVC.\nPreview files: {app.out_dir}",
         flush=True,
     )
     if args.video:

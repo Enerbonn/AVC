@@ -120,7 +120,12 @@ def visuals(source, output, cache, settings):
                 capture.release()
         queue.enqueue([entry], dict(task='both' if 'ocr' in settings.get('exports',[]) and 'pdf' in settings.get('exports', ['pdf']) else 'ocr' if 'ocr' in settings.get('exports',[]) else 'pdf', sensitivity=settings['sensitivity'],
             automatic_export=True, pdf_timestamps=True, slides_only=settings['slides_only'],
-            motion_mode=settings['motion_mode']))
+            motion_mode=settings['motion_mode'],
+            crop_consensus=settings.get('crop_consensus', False),
+            sample_seconds=settings.get('sample_seconds', 0.5),
+            hide_camera=settings.get('hide_camera', True),
+            ocr_profile=settings.get('ocr_profile', 'prose'),
+            max_visual_frames=settings.get('max_visual_frames', 0)))
     else:
         queue.retry()
     queue.run()

@@ -1,84 +1,57 @@
-# AVC - Audio Visual Context
+# AVC — Audio Visual Context
 
-Convert video or audio into context an AI can follow: timed speech, visual frames,
-OCR and source guides. No summarization step is applied. AVC remains separate
-from TransVision Beta.
+Turn recordings into context an AI can follow: timestamped speech, visual pages,
+OCR and a source guide. AVC extracts source material rather than summarizing it.
 
-## Use
+## Get started
 
-Run **Start AVC.cmd**. For a fresh installation, run **Setup AVC.cmd** first.
-Install FFmpeg (including ffprobe) and make it available on PATH.
+Windows, Python 3.12 recommended. Install FFmpeg (including ffprobe) on PATH.
+Run **Setup AVC.cmd** once, then **Start AVC.cmd**. Run Setup again to repair
+an installation; your recordings and exports are preserved.
 
-If startup reports broken dependencies, run **Setup AVC.cmd** to repair them.
-Setup builds a fresh environment rather than mixing compiled packages from different
-Python versions. It restores the previous environment if installation fails and
-preserves the previous environment on success. Python 3.12 is recommended.
+1. **Add recordings.** Paste paths or browse for one or several files.
+2. **Choose setup.** Use defaults immediately, review one short clip and apply its
+   settings to the batch, or review each recording separately.
+3. **Choose outputs.** SRT speech, visual PDF, structured OCR, separate audio, or a
+   combination. Create a Kaggle or Colab notebook, upload your recordings, and run
+   both code cells. Import `learning-results.zip` into the matching AVC job.
 
-1. Choose video or audio recordings and **Local** or **Cloud notebook**.
-2. Select SRT, visual PDF, OCR text/JSON, extracted WAV audio, or a combination.
-   Audio-only recordings accept SRT/audio exports.
-3. For local processing, choose an existing output folder and start. Auto selects
-   NVIDIA CUDA for Whisper when available; otherwise it uses CPU int8. CUDA needs
-   compatible NVIDIA drivers/CUDA runtime libraries. Choose CPU explicitly if needed.
-4. For cloud processing, choose Kaggle or Colab and prepare the notebook. The
-   generated folder contains the notebook and INSTRUCTIONS.md. Upload and start
-   the run yourself, download learning-results.zip, then import it here.
+Local preview lets you check a short clip, crop and frame selection before cloud
+processing. The local editor also supports visual exports. Cloud speech can use
+CUDA; visual selection and OCR run on the cloud CPU. Upload and account sign-in
+remain manual. See the [cloud guide](docs/CLOUD-LEARNING.md) and
+[preview guide](docs/MANUAL.md).
 
-Whisper and OCR may download models on first use. After models are cached, local
-processing does not require uploading your recordings. Tiny/Base are useful for
-CPU trials; Large V3 is much heavier. Visual detection uses CPU/OpenCV; CUDA
-acceleration currently applies to Whisper, not the entire pipeline.
+## Defaults and results
 
-## Check visuals before a full run
+Automatic crop compares suggestions at 5, 10 and 30 seconds for each recording.
+It keeps the full frame if they disagree or cannot be verified. Short recordings
+use proportional sample times. Defaults favor completed views, summarize movement,
+and scan every 0.5 seconds. A visual export limit of 0 means unlimited.
 
-Set **Sample length in seconds** to 180 for the first three minutes, or choose another
-number of seconds. Click **Test visuals only**: this exports visual PDF (and OCR
-if selected) without launching full speech transcription or WAV extraction.
-Inspect the PDF, then choose **Whole recording** under **Visual coverage for the
-main run** for the full visual run. The test button always uses the sample length;
-the main button uses the selected coverage. Testing does not change that selection.
+Each recording gets its own output folder and `SOURCES.md`. Match SRT cue times
+with visual timestamps; OCR JSON includes text, confidence and regions. Shared
+crops scale with resolution and work best with matching layouts. A local preview
+range does not trim the full cloud recording.
 
-Use **Visual editor** to load the same single video and adjust its crop. Back on
-AVC's main page, enable **Use the crop from the visual editor**. Both local jobs
-and prepared cloud notebooks retain that crop. For multiple recordings, use
-full-frame capture or automatic crop instead.
+Speech, equations, Taglish and frame selection can contain mistakes or omissions.
+Check important passages against the recording. Opening crop samples cannot prove
+that the layout stays the same throughout. Cloud quotas and availability vary;
+no automatic upload, live cloud polling or cross-session recovery is included.
+The current cloud runtime still needs a live end-to-end provider check.
 
-The ordinary Start button respects every selected export. A visual time limit
-only limits visuals; selected SRT and WAV exports still cover the full recording.
-All exports start at the original recording's time zero. Custom start offsets
-are not implemented.
+## Use the context with AI
 
-The interface explains each export and setting beside its control. **Whole frame**
-keeps the full picture; automatic crop is intended for light slides. The visual
-change slider controls how many writing steps become checkpoints, not image
-resolution or OCR accuracy. Start at 50, then inspect a sample. Speech settings
-appear only when the transcript is selected; visual settings appear only for PDF
-or OCR. **What will happen** shows outputs, execution location and coverage before
-you start. Cloud instructions update for the selected provider.
+- [Watch skill](https://github.com/Enerbonn/watch): give it the SRT, timestamped
+  visual PDFs and `SOURCES.md` to explore the recording and ask follow-up questions.
+- [review(er) skill](https://github.com/Enerbonn/review-er): use the same resources
+  for guided study, practice questions and exam reviewers.
+- [TransVision](https://github.com/Enerbonn/TransVision): AVC's predecessor and
+  the source of its visual extraction engine; a standalone visual review tool.
 
-## Results and limits
+## Credits and license
 
-Each recording has its own folder and SOURCES.md. OCR JSON retains timestamps,
-text, confidence and regions. Pair SRT cue times with PDF timestamps. Recognition
-and frame selection can miss or misread material, especially equations and Taglish.
-No output certifies complete coverage. Existing media and course files are preserved.
-
-Stopping is cooperative at safe boundaries; an active model call, FFmpeg command
-or visual extraction may take time to return. Local status is for the current app
-session. Interrupted outputs are retained; restarting creates a fresh destination.
-
-Cloud availability and free quotas vary. Account login, uploading and launching
-remain manual; direct API submission and live cloud polling are not implemented.
-For a failed or older cloud job, switch to Cloud notebook, select the prepared
-job, and choose **Download updated notebook for this job**. Downloads always
-include the currently installed AVC engine and CUDA setup, while retaining the
-job identity so its results can still be imported. Replace the notebook on your
-cloud provider and run both code cells; keep its dataset attached.
-Generated notebooks support Kaggle and Colab, but a live combined run on both
-providers remains to be verified. See [cloud guide](docs/CLOUD-LEARNING.md).
-
-## Credits
-
-Visual engine derived from [TransVision](https://github.com/Enerbonn/TransVision),
-based on FrameRead. Speech uses faster-whisper and multilingual Whisper models.
-[LICENSE](LICENSE), [NOTICE](NOTICE), and model notices remain applicable.
+Created by Irvin John J. Parulan. Visual processing builds on TransVision and
+[FrameRead](https://github.com/pr1hm/FrameRead). Speech uses faster-whisper and
+Whisper models. See [LICENSE](LICENSE), [NOTICE](NOTICE) and the included model
+license. AVC is an independent project.

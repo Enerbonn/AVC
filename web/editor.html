@@ -3,35 +3,35 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>TransVision · Visual transcript editor</title>
+    <title>AVC — Clip preview</title>
     <link rel="stylesheet" href="__SERVER__/editor.css" />
     <script>
       if (location.protocol === "file:") location.replace("__SERVER__");
     </script>
   </head>
-  <body>
+  <body class="__PREVIEW_CLASS__">
     <header>
-      <div class="brand">
+      <a class="brand" href="__SERVER__/learn" aria-label="AVC home">
         <span class="brand-symbol" aria-hidden="true"><img src="__SERVER__/logo.png" alt="" /></span>
         <div>
-          <strong>TransVision</strong><small>FRAMES · PDF · OCR</small>
+          <strong>AVC</strong><small>Audio Visual Context</small>
         </div>
-      </div>
-      <span class="beta-label">Beta 0.1</span
+      </a>
+      <span class="beta-label" id="editorModeLabel">Visual editor</span
       ><span id="videoName" class="video-name"
         >No video selected</span
       ><button id="themeToggle" class="quiet">Theme: system</button
       ><button id="newVideo" class="quiet">Choose another video</button>
       <button id="batchButton" class="primary">Batch queue</button>
-      <a class="button quiet" href="__SERVER__/learn">Cloud learning</a>
+      <a id="backToCloud" class="button quiet" href="__SERVER__/learn">Back to cloud setup</a>
       <button id="exportSettings" class="quiet">Export folder</button>
 <a class="button quiet" href="__SERVER__/manual" target="_blank" rel="noopener">Manual</a>
     </header>
     <section id="setup" class="setup">
       <div class="setup-card">
-        <span class="eyebrow">TRANSVISION</span>
+        <span class="eyebrow">AVC</span>
         <h1>Choose a recording</h1>
-        <p>
+        <p id="editorIntro">
           Pick the frames you need, then export a PDF or text file.
         </p>
         <label for="videoPath">Video recording</label>
@@ -45,7 +45,7 @@
         ><small>Runs locally · Your original video stays intact.</small>
         <div class="welcome-workflow">
           <span>Preview & crop</span><span>Select frames</span
-          ><span>Export</span>
+          ><span id="editorWorkflowEnd">Export</span>
         </div>
         <p class="creator-credit">
           © 2026 Irvin John Parulan
@@ -79,6 +79,10 @@
       <small id="testPath"></small>
     </details>
     <main id="editor" hidden>
+      <section class="avc-workflow-heading">
+        <h1 id="clipHeading">Choose your crop and clip</h1>
+        <p id="clipInstructions">Use the timeline or enter a time to seek to a representative section.</p>
+      </section>
       <section id="scanOptions" class="detail-controls" hidden>
         <label
           >Scan interval<select id="scanInterval">
@@ -109,12 +113,12 @@
           views</label
         ><label>Movement<select id="motionMode"><option value="summary">Summarize movement</option><option value="demo">Capture demonstration changes</option></select></label
         ><strong id="detailCount" role="status" aria-live="polite"></strong
-        ><details class="inline-help"><summary>Selection help</summary><p>Counts update instantly. Manual and AI choices are preserved. Sensitivity cannot recover changes missed during scanning.</p></details>
+        ><details class="inline-help"><summary>Selection help</summary><p>For scrolling and slide review, start with Summarize movement and 0 for completed views. Raise sensitivity if the filmstrip misses steps you want to keep. Demonstration mode keeps more interface changes.</p></details>
       </section>
       <section id="preflight" hidden>
         <div>
-          <strong>Prepare your recording</strong
-          ><small
+          <strong id="preflightTitle">Prepare your recording</strong
+          ><small id="preflightHelp"
             >Check the crop. Trim if needed. Then detect frames.</small
           >
         </div>
@@ -131,7 +135,8 @@
               aria-label="Trim end timestamp" /></label
           ><button id="setTrimEnd">End after current frame</button
           ><button id="resetTrim">Whole video</button
-          ><button id="startDetection" class="primary">
+          ><button id="sampleAtPlayhead" hidden>Use next minute from playhead</button>
+          <button id="startDetection" class="primary">
             Start detection →
           </button>
         </div>
@@ -308,6 +313,8 @@
             timestamps</label
           ><button id="runPDF">Export PDF</button
           ><button id="run" class="primary">Export OCR</button>
+          <button id="reviewAnotherClip" hidden>Choose a different clip</button>
+          <button id="useCloudSettings" class="primary" hidden>Use settings for full cloud run</button>
         </div>
       </footer>
       <section id="pdfResults" class="pdf-results" hidden>
@@ -353,7 +360,7 @@
     </main>
     <dialog id="settingsDialog">
       <div class="dialog-heading">
-        <h2>Content area & OCR</h2>
+        <h2>Crop and screen text</h2>
         <button id="closeSettings" aria-label="Close settings">×</button>
       </div>
       <p>Crop to the content you want to keep.</p>
@@ -395,7 +402,7 @@
       ><label class="setting-row"
         ><input id="showArea" type="checkbox" checked />Show content-area
         outline</label
-      ><small
+      ><small class="legacy-ocr-help"
         >OCR works best for plain text. For complex text, equations or handwriting, mark frames for AI and use the correction prompt after export.</small
       ><button id="applySettings" class="primary">
         Apply & check similar marks
@@ -437,11 +444,10 @@
       </form>
     </dialog>
     <script>
-      window.FRAMEREAD = { server: "__SERVER__", token: "__TOKEN__", motionVersion: __MOTION_VERSION__ };
+      window.FRAMEREAD = { server: "__SERVER__", token: "__TOKEN__", motionVersion: __MOTION_VERSION__, clipPreview: __CLIP_PREVIEW__ };
     </script>
     <script src="__SERVER__/selection.js"></script>
     <script src="__SERVER__/editor.js"></script>
-    <script src="__SERVER__/export-location.js"></script>
-    <script src="__SERVER__/batch.js"></script>
+    __EDITOR_MODULES__
   </body>
 </html>
